@@ -12,6 +12,10 @@ The whole API is in [`icap.h`](icap.h). This README explains it.
 > and the IC-9700 (patcher: https://sq6emm.github.io/icom-custom-firmware/). The firmware image
 > and the runtime files in the app folder of one release belong together - install them as a set.
 > QSO mode (FT8 / Q65 / JT4) and APRS are both verified on hardware (IC-705 E and IC-9700).
+> **Release 20261204v17** (IC-705 E and J, based on Icom firmware **1.41**) adds the radio-state API
+> `@RADIO`, `@MYPOS`, `@DVHDR`, `@DVSD` - see
+> [Radio state, own position and the D-STAR receive path](#radio-state-own-position-and-the-d-star-receive-path---radio-mypos-dvhdr-dvsd-release-20261204v17).
+> Everything else is unchanged; the IC-9700 stays on 20261119v14.
 > Build tools and an example are in [`tools/`](tools/) and [`examples/`](examples/).
 
 ---
@@ -296,7 +300,36 @@ folder - so you can write your own packet app the same way. Two notes from the o
 **receive needs NR (Noise Reduction) off** on that receiver, because NR distorts the AFSK tones and
 nothing is decoded; and on the IC-9700 the decoder runs on **MAIN** only. On the IC-705 the
 received stations ride the D-STAR receive path, so the firmware injects them only when that path is
-free (never while the receiver is in DV or its header is busy).
+free (never while the receiver is in DV or its header is busy). Since release 20261204v17 `APRS.APP`
+(v5, window title `APRS v5a`) does all of this through the public virtual files below; its optional
+`Apps\APRS.CFG` takes `comment=<text>` (beacon comment, up to 36 characters) and `txlevel=<dB>`.
+
+### Radio state, own position and the D-STAR receive path - `@RADIO`, `@MYPOS`, `@DVHDR`, `@DVSD` (release 20261204v17)
+*New in release 20261204v17 (IC-705 E and J, Icom firmware 1.41); tested in the emulator.* Four more
+virtual files, opened with `ICAP_O_READ` only. Each open is a snapshot of one line (`k=v` fields
+separated by single blanks, ending in `\n`). `@DVHDR` and `@DVSD` **act** when they are opened and
+return the result as the file content. Older firmware answers `ICAP_E_NAME`: probe once and report
+"unsupported" (or keep your own fallback). Apps that use only these files never need firmware
+addresses, so they keep working when the firmware moves to a new Icom base.
+
+| File | Example | Fields |
+|---|---|---|
+| `@RADIO` | `mode=7 data=0 fm=1 dv=0 busy=0 rx=0 dvhdr=0 gpstx=60` | `mode` the radio's internal mode code of the transmitting receiver (display / log only); `data` DATA mode on; `fm` that receiver is in FM; `dv` MAIN is in DV; `busy` squelch open; `rx` transmitting receiver (0 = MAIN); `dvhdr` 1 = a header given with `@DVHDR` is not taken yet; `gpstx` MENU › GPS › GPS Auto TX in seconds (0 = OFF) |
+| `@MYPOS` | `lat=4807.038N lon=01131.000E valid=1 manual=0` | the radio's own position (internal GPS, or the manual position when GPS Select is Manual): degrees + minutes with 3 decimals, hemisphere `N`/`S`/`E`/`W` (`-` = none). Use it only when `valid=1` |
+| `@DVHDR <36 chars>` | `r=1` | hands a DV RX header to MAIN's D-STAR receive path: exactly 36 printable ASCII characters after the blank - caller 8 + note 4, RPT1 8, RPT2 8, called 8 (blank padded). The radio then shows `RX: CALL` and stores an RX History record. `r=0` = not now (MAIN is in DV, or the previous header is still pending: `@RADIO dvhdr=1`); wrong length / characters -> `ICAP_E_ARG` |
+| `@DVSD <hex>` | `r=24` | appends bytes (hex encoded, at most 99 per open) to the DV slow-data text queue; the radio assembles `$$CRCxxxx,` D-PRS lines from it and updates the RX History position. `r` may be less than the bytes given (queue full: send the rest later); `r=-1` = not now (MAIN in DV) |
+
+```c
+char b[96];
+int fd = icap_open("@RADIO", ICAP_O_READ);
+if (fd == ICAP_E_NAME) { /* older firmware: no radio-state API */ }
+int n = fd < 0 ? 0 : icap_read(fd, b, sizeof b - 1);
+if (fd >= 0) icap_close(fd);
+b[n > 0 ? n : 0] = 0;   /* "mode=7 data=0 fm=1 dv=0 busy=0 rx=0 dvhdr=0 gpstx=60\n" */
+```
+A received station is reported by sending the header first, waiting until `@RADIO` shows `dvhdr=0`,
+then sending its D-PRS line through `@DVSD`. Nothing is written while MAIN is in DV - the D-STAR
+path then belongs to the radio's own decoder.
 
 ### Spotting (PSKReporter) - `@SPOT`
 A decoder reports each decode by writing **one line** to the write-only virtual file `@SPOT`:
@@ -394,6 +427,8 @@ Apps are pluggable **decoders** and **beacon transmitters** inside the radio's n
 - **APRS** *(implemented in release 20261119v14, confirmed on IC-705 E and IC-9700)*: a fourth GPS
   TX Mode; the firmware runs the bundled `APRS.APP` (1200 Bd AFSK beacon + RX into RX History).
   See [APRS](#aprs---a-firmware-feature-release-20261119v14).
+- **Radio-state API** *(release 20261204v17, IC-705 E / J on Icom 1.41)*: `@RADIO`, `@MYPOS`,
+  `@DVHDR`, `@DVSD` - apps no longer need firmware addresses; `APRS.APP` v5 uses it.
 - **Autostart** *(implemented)*: `AUTORUN.CFG`.
 - **Next:** tighter duplicate suppression for spotting.
 - **Performance:** very limited resources — fixed-point DSP, streaming (no full PCM buffers),
