@@ -301,8 +301,9 @@ folder - so you can write your own packet app the same way. Two notes from the o
 nothing is decoded; and on the IC-9700 the decoder runs on **MAIN** only. On the IC-705 the
 received stations ride the D-STAR receive path, so the firmware injects them only when that path is
 free (never while the receiver is in DV or its header is busy). Since release 20261204v17 `APRS.APP`
-(v5, window title `APRS v5a`) does all of this through the public virtual files below; its optional
-`Apps\APRS.CFG` takes `comment=<text>` (beacon comment, up to 36 characters) and `txlevel=<dB>`.
+(v6, window title `APRS v6a`) does all of this through the public virtual files below; its optional
+`Apps\APRS.CFG` takes `comment=<text>` (beacon comment, up to 36 characters), `ssid=<n>` (SSID added to the call,
+0..15, e.g. `ssid=-9`; without it the beacon carries the plain call sign - since v6) and `txlevel=<dB>`.
 
 ### Radio state, own position and the D-STAR receive path - `@RADIO`, `@MYPOS`, `@DVHDR`, `@DVSD` (release 20261204v17)
 *New in release 20261204v17 (IC-705 E and J, Icom firmware 1.41); tested in the emulator.* Four more
@@ -428,7 +429,7 @@ Apps are pluggable **decoders** and **beacon transmitters** inside the radio's n
   TX Mode; the firmware runs the bundled `APRS.APP` (1200 Bd AFSK beacon + RX into RX History).
   See [APRS](#aprs---a-firmware-feature-release-20261119v14).
 - **Radio-state API** *(release 20261204v17, IC-705 E / J on Icom 1.41)*: `@RADIO`, `@MYPOS`,
-  `@DVHDR`, `@DVSD` - apps no longer need firmware addresses; `APRS.APP` v5 uses it.
+  `@DVHDR`, `@DVSD` - apps no longer need firmware addresses; `APRS.APP` v6 uses it.
 - **Autostart** *(implemented)*: `AUTORUN.CFG`.
 - **Next:** tighter duplicate suppression for spotting.
 - **Performance:** very limited resources — fixed-point DSP, streaming (no full PCM buffers),
